@@ -60,13 +60,54 @@ def font(size, name="DejaVuSans-Bold"):
     return _font_cache[key]
 
 
-def page_base(title, background="#0a0a1e"):
-    img = Image.new("RGB", (WIDTH, HEIGHT), background)
+# Colors of the 3DxWare-like layout.
+_W_BG = (8, 14, 32)
+_W_BAR = (22, 44, 96)
+_W_LINE = (52, 92, 160)
+_W_TEXT = (255, 255, 255)
+_W_SECOND = (120, 200, 255)
+_W_DIM = (90, 105, 140)
+_W_ACCENT = (255, 200, 60)
+
+
+def _fit(d, text, fnt, width):
+    """text, shortened with an ellipsis to fit width pixels."""
+    if d.textlength(text, font=fnt) <= width:
+        return text
+    while text and d.textlength(text + "\u2026", font=fnt) > width:
+        text = text[:-1]
+    return text.rstrip() + "\u2026"
+
+
+# Shared page header: one bar, same height, font and yellow/orange clock on
+# every page (colors of the 3DxWare-like layout below).
+HEADER_H = 32
+_HDR_ICON = 24
+
+
+def draw_header(img, d, title, icon=None):
+    """Draws the page header and returns its height. `icon` (RGBA, at most
+    24 px) is shown in front of the title."""
+    big = font(18)
+    d.rectangle([0, 0, WIDTH - 1, HEADER_H - 1], fill=_W_BAR)
+    clock = datetime.now().strftime("%H:%M")
+    clock_w = d.textlength(clock, font=big)
+    mid = HEADER_H // 2
+    x = 8
+    if icon is not None:
+        img.paste(icon, (x + (_HDR_ICON - icon.width) // 2,
+                         mid - icon.height // 2), icon)
+        x += _HDR_ICON + 6
+    d.text((x, mid), _fit(d, title, big, WIDTH - clock_w - 20 - x),
+           fill=_W_TEXT, anchor="lm", font=big)
+    d.text((WIDTH - 8, mid), clock, fill=_W_ACCENT, anchor="rm", font=big)
+    return HEADER_H
+
+
+def page_base(title, background=None):
+    img = Image.new("RGB", (WIDTH, HEIGHT), background or _W_BG)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, WIDTH - 1, 30], fill=(30, 30, 70))
-    d.text((8, 15), title, fill=(255, 255, 255), anchor="lm", font=font(20))
-    d.text((WIDTH - 8, 15), datetime.now().strftime("%H:%M"),
-           fill=(0, 255, 255), anchor="rm", font=font(20))
+    draw_header(img, d, title)
     return img, d
 
 
@@ -409,25 +450,6 @@ def render_profiles(cfg, ui):
     return img
 
 
-# Colors of the 3DxWare-like layout.
-_W_BG = (8, 14, 32)
-_W_BAR = (22, 44, 96)
-_W_LINE = (52, 92, 160)
-_W_TEXT = (255, 255, 255)
-_W_SECOND = (120, 200, 255)
-_W_DIM = (90, 105, 140)
-_W_ACCENT = (255, 200, 60)
-
-
-def _fit(d, text, fnt, width):
-    """text, shortened with an ellipsis to fit width pixels."""
-    if d.textlength(text, font=fnt) <= width:
-        return text
-    while text and d.textlength(text + "\u2026", font=fnt) > width:
-        text = text[:-1]
-    return text.rstrip() + "\u2026"
-
-
 def _app_title(ui):
     """Header title: the active profile, else the focused application."""
     if ui["active"] != "default":
@@ -452,34 +474,22 @@ def render_active_profile_windows(cfg, ui):
     mid = font(13, "DejaVuSans")
     small = font(11, "DejaVuSans")
 
-    # Header: application/profile and clock.
-    d.rectangle([0, 0, WIDTH - 1, 26], fill=_W_BAR)
-    clock = datetime.now().strftime("%H:%M")
-    clock_w = d.textlength(clock, font=big)
-    x = 8
-    icon = ui.get("icon")
-    if icon is not None:             # the focused application's icon
-        img.paste(icon, (x + (20 - icon.width) // 2, 3 + (20 - icon.height) // 2),
-                  icon)
-        x += 26
-    d.text((x, 13), _fit(d, _app_title(ui), big, WIDTH - clock_w - 20 - x),
-           fill=_W_TEXT, anchor="lm", font=big)
-    d.text((WIDTH - 8, 13), clock, fill=_W_ACCENT, anchor="rm", font=big)
+    draw_header(img, d, _app_title(ui), ui.get("icon"))
 
     # Footer.
     d.rectangle([0, HEIGHT - 18, WIDTH - 1, HEIGHT - 1], fill=_W_BAR)
 
     if not bindings:
-        d.text((WIDTH // 2, 112), "No key injection", fill=_W_TEXT,
+        d.text((WIDTH // 2, 117), "No key injection", fill=_W_TEXT,
                anchor="mm", font=big)
-        d.text((WIDTH // 2, 136), "(native SpaceMouse behavior)",
+        d.text((WIDTH // 2, 141), "(native SpaceMouse behavior)",
                fill=_W_DIM, anchor="mm", font=small)
         d.text((8, HEIGHT - 9), f"Profile: {ui['active']}", fill=_W_DIM,
                anchor="lm", font=small)
         return img
 
-    d.line([160, 30, 160, HEIGHT - 22], fill=_W_LINE)
-    d.line([4, 124, WIDTH - 5, 124], fill=_W_LINE)
+    d.line([160, HEADER_H + 4, 160, HEIGHT - 22], fill=_W_LINE)
+    d.line([4, 127, WIDTH - 5, 127], fill=_W_LINE)
 
     def label(b):
         if not b:
@@ -500,13 +510,13 @@ def render_active_profile_windows(cfg, ui):
                    fill=(color if active else _W_DIM) if text else _W_DIM,
                    anchor="lm", font=fnt)
 
-    pair(1, 8, 44, 146)
-    pair(2, 168, 44, 146)
-    pair(3, 8, 186, 146)
-    pair(4, 168, 186, 146)
-    box = [64, 96, 256, 152]
+    pair(1, 8, 50, 146)
+    pair(2, 168, 50, 146)
+    pair(3, 8, 184, 146)
+    pair(4, 168, 184, 146)
+    box = [64, 100, 256, 154]
     d.rectangle(box, fill=_W_BG, outline=_W_LINE, width=2)
-    pair(5, 72, 114, 178)
+    pair(5, 72, 117, 178)
 
     d.text((8, HEIGHT - 9), "Menu: keys 6-10" if bank == 1
            else "Menu: keys 1-5", fill=_W_DIM, anchor="lm", font=small)

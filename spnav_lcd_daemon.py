@@ -145,7 +145,7 @@ def main():
     recent_apps = list(lcdconfig.load_state().get("recent_apps", []))
     focused_app = ""
     focused_ids = ()
-    icons = AppIcons(size=20)   # header icon of the focused application
+    icons = AppIcons(size=24)   # header icon of the focused application
 
     def valid_profiles():
         nonlocal active_profile
