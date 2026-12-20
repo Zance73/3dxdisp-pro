@@ -175,8 +175,7 @@ def main():
             return
         if bnum == 0:                      # Menu: toggle function bank
             fn_bank = 2 if fn_bank == 1 else 1
-            set_osd("Function keys 6-10" if fn_bank == 2
-                    else "Function keys 1-5")
+            dirty = True                   # the page shows the bank itself
             return
         if fn_bank == 2 and 12 <= bnum <= 16:
             bnum += 5                      # keys 1-5 act as 6-10
