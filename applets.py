@@ -65,9 +65,9 @@ _W_BG = (8, 14, 32)
 _W_BAR = (22, 44, 96)
 _W_LINE = (52, 92, 160)
 _W_TEXT = (255, 255, 255)
-_W_SECOND = (120, 200, 255)
 _W_DIM = (90, 105, 140)
 _W_ACCENT = (255, 200, 60)
+_W_HILITE = (30, 60, 125)
 
 
 def _fit(d, text, fnt, width):
@@ -497,17 +497,22 @@ def render_active_profile_windows(cfg, ui):
         return b.get("label") or b.get("keys") or ""
 
     def pair(key, x, y, width):
-        """Key `key` (1-5) and its second function, from (x, y)."""
-        for row, (num, button, fnt, color, active) in enumerate((
-                (key, 11 + key, big, _W_TEXT, bank == 1),
-                (key + 5, 16 + key, mid, _W_SECOND, bank == 2))):
+        """Key `key` (1-5) and its second function, from (x, y). The bank
+        selected with Menu gets the large font on a highlight band; the
+        other one is drawn small and dimmed."""
+        for row, (num, button, active) in enumerate((
+                (key, 11 + key, bank == 1), (key + 5, 16 + key, bank == 2))):
+            fnt = big if active else mid
             text = label(bindings.get(str(button)))
             yy = y + row * 20
-            num_color = _W_ACCENT if active else _W_DIM
-            d.text((x, yy), str(num), fill=num_color, anchor="lm", font=fnt)
+            if active:
+                d.rounded_rectangle([x - 4, yy - 10, x + width, yy + 10],
+                                    radius=4, fill=_W_HILITE)
+            d.text((x, yy), str(num), fill=_W_ACCENT if active else _W_DIM,
+                   anchor="lm", font=fnt)
             nx = x + d.textlength(str(num), font=fnt) + 6
             d.text((nx, yy), _fit(d, text or "\u2014", fnt, width - (nx - x)),
-                   fill=(color if active else _W_DIM) if text else _W_DIM,
+                   fill=_W_TEXT if active and text else _W_DIM,
                    anchor="lm", font=fnt)
 
     pair(1, 8, 50, 146)
