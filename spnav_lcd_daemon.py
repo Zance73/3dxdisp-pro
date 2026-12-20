@@ -142,6 +142,7 @@ def main():
     fn_bank = 1
     focus = None            # focuswatch.FocusWatcher, while auto profiles are on
     recent_apps = list(lcdconfig.load_state().get("recent_apps", []))
+    focused_app = ""
 
     def valid_profiles():
         nonlocal active_profile
@@ -383,6 +384,8 @@ def main():
             if ids:
                 if ids[0] not in recent_apps[:1]:
                     print(f"active window: {' / '.join(ids)}", file=sys.stderr)
+                focused_app = ids[0]
+                dirty = True        # the header shows the focused app
                 if ids[0] not in recent_apps:
                     recent_apps.insert(0, ids[0])
                     del recent_apps[10:]
@@ -479,6 +482,7 @@ def main():
                        "profiles_ui": {
                            "names": names,
                            "active": active_profile,
+                           "app": focused_app,
                            "sel": sel,
                            "bindings": (sel_profile or {}).get("bindings",
                                                                {}),

@@ -217,7 +217,9 @@ spirit of 3DxWare's LCD applets on Windows. Available applets:
   temperatures (AMD GPUs via amdgpu sysfs, NVIDIA via `nvidia-smi`).
 - **Active profile**: shows the current button profile with the function-key
   pad drawn like the physical layout (keys 1-4 at the corners, 5 in the
-  middle) so you can see at a glance what each key does.
+  middle) so you can see at a glance what each key does. The default
+  `windows` layout mirrors 3DxWare's Function Keys screen (application in
+  the header, second functions 6-10 under each key); `pad` is the boxed view.
 - **6DOF input test**: live translation/rotation axis bars and a 31-button grid
   that lights up as you press — verify the device works at a glance (reads
   spacenavd's socket directly, alongside your other apps).

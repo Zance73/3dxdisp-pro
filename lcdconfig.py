@@ -68,6 +68,7 @@ APPLET_DEFAULTS = {
     },
     "active_profile": {
         "title": "Active profile",
+        "layout": "windows",         # windows (3DxWare-like) | pad
     },
     # AI subscription quotas. Both providers report their real 5h/weekly
     # utilisation: Claude through the endpoint its /usage command calls,

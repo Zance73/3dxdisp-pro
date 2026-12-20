@@ -62,13 +62,14 @@ APPLET_LABELS = {
     "system": "System monitor",
     "input": "6DOF input test",
     "profiles": "Profiles (selector)",
-    "active_profile": "Active profile (pad view)",
+    "active_profile": "Active profile (function keys)",
     "ai_usage": "AI usage (Claude / Antigravity)",
 }
 
 FIELD_LABELS = {
     "title": "Title",
     "style": "Style",
+    "layout": "Layout",
     "use_24h": "24-hour format",
     "show_seconds": "Show seconds",
     "show_date": "Show date",
@@ -99,6 +100,7 @@ FIELD_LABELS = {
 # Option keys that are a fixed choice rather than free text.
 ENUM_FIELDS = {
     "style": ["digital", "analog"],
+    "layout": ["windows", "pad"],
     "claude_source": ["auto", "api", "local"],
 }
 
