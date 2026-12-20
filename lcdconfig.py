@@ -116,8 +116,10 @@ DEFAULT_CONFIG = {
     "profiles": [],
     # Automatic profile switching (KDE Plasma, see focuswatch.py): a profile
     # whose "apps" list names the focused window's class is activated; any
-    # other window activates "fallback". Only active once at least one
-    # profile lists an application, so manual-only setups are unaffected.
+    # other window activates "fallback". The focused windows are tracked as
+    # soon as this is enabled (the settings app lists them), but profiles
+    # only switch once at least one profile lists an application, so
+    # manual-only setups are unaffected.
     "auto_profile": {"enabled": True, "fallback": "default"},
 }
 

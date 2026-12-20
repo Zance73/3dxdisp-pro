@@ -195,12 +195,16 @@ def main():
     def apply_config():
         nonlocal spnav, notif_listener, ai, updater, page, dirty, brightness
         nonlocal focus
-        if lcdconfig.auto_profile_active(cfg) and focus is None:
+        # The watcher runs whenever the feature is on, so the settings app can
+        # list recently focused windows before any profile names one;
+        # switching itself waits for a profile with "apps".
+        watch = bool((cfg.get("auto_profile") or {}).get("enabled", True))
+        if watch and focus is None:
             focus = FocusWatcher()
             if focus.error:
                 print(f"Auto profile unavailable: {focus.error}",
                       file=sys.stderr)
-        elif not lcdconfig.auto_profile_active(cfg) and focus is not None:
+        elif not watch and focus is not None:
             focus.stop()
             focus = None
         if need_spnav() and spnav is None:
@@ -341,8 +345,9 @@ def main():
                     recent_apps.insert(0, ids[0])
                     del recent_apps[10:]
                     lcdconfig.save_state({"recent_apps": recent_apps})
-                target = lcdconfig.profile_for_app(cfg, ids)
-                if target != active_profile:
+                target = (lcdconfig.profile_for_app(cfg, ids)
+                          if lcdconfig.auto_profile_active(cfg) else None)
+                if target is not None and target != active_profile:
                     active_profile = target
                     fn_bank = 1
                     lcdconfig.save_state({"active_profile": active_profile})

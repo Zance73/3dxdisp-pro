@@ -390,8 +390,9 @@ under the field, and the daemon logs each switch
 (`journalctl --user -u spacepilot-lcd -f`). **Other windows** picks the
 profile used for everything else (`default` = no injection).
 
-- Switching only starts once at least one profile lists an application, so
-  a manual-only setup behaves exactly as before. A profile chosen by hand
+- Focused windows are tracked (and listed in the settings app) as soon as
+  the KWin script runs, but switching only starts once at least one profile
+  lists an application, so a manual-only setup behaves exactly as before. A profile chosen by hand
   from the LCD stays until the next window switch.
 - Plasma 6 (KWin 6) only, from a source install (the standalone binaries do
   not include it). Other compositors could feed the same D-Bus method.
