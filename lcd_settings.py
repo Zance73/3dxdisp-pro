@@ -512,8 +512,9 @@ class SettingsWindow(QMainWindow):
         left = QVBoxLayout()
         left.addWidget(QLabel("<b>Button profiles</b>"))
         hint = QLabel(
-            "'default' always exists: no key injection (native behavior).\n"
-            "Activate profiles from the LCD's Profiles page (Up/Down + OK).")
+            "'default' always exists: no key injection (native behavior). "
+            "Activate profiles from the LCD's Profiles page (Up/Down + OK), "
+            "or automatically per application (KDE Plasma, see below).")
         hint.setWordWrap(True)
         left.addWidget(hint)
         self.profile_list = QListWidget()
@@ -528,6 +529,34 @@ class SettingsWindow(QMainWindow):
             btn.clicked.connect(slot)
             row.addWidget(btn)
         left.addLayout(row)
+
+        # Automatic switching: window classes that activate this profile.
+        left.addWidget(QLabel("<b>Applications</b> (automatic switching)"))
+        self.profile_apps = QLineEdit()
+        self.profile_apps.setPlaceholderText("e.g. firefox, org.kde.dolphin")
+        self.profile_apps.setToolTip(
+            "Window classes, comma-separated. When one of these applications "
+            "gets the focus, this profile is activated (needs the KWin script "
+            "spacepilot-lcd-focus). Other windows activate the fallback.")
+        self.profile_apps.textEdited.connect(self._apps_changed)
+        left.addWidget(self.profile_apps)
+        recent_row = QHBoxLayout()
+        self.recent_apps = QLabel()
+        self.recent_apps.setWordWrap(True)
+        self.recent_apps.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        recent_row.addWidget(self.recent_apps, 1)
+        refresh = QPushButton("Refresh")
+        refresh.setToolTip("Reload the list of recently focused windows")
+        refresh.clicked.connect(self._show_recent_apps)
+        recent_row.addWidget(refresh)
+        left.addLayout(recent_row)
+        fb_row = QHBoxLayout()
+        fb_row.addWidget(QLabel("Other windows:"))
+        self.auto_fallback = QComboBox()
+        self.auto_fallback.currentTextChanged.connect(self._fallback_changed)
+        fb_row.addWidget(self.auto_fallback, 1)
+        left.addLayout(fb_row)
+        self._show_recent_apps()
         layout.addLayout(left, 0)
 
         right = QVBoxLayout()
@@ -572,7 +601,40 @@ class SettingsWindow(QMainWindow):
         self._reload_profile_list()
         return host
 
+    def _show_recent_apps(self):
+        recent = lcdconfig.load_state().get("recent_apps", [])
+        self.recent_apps.setText(
+            "Recently focused: " + ", ".join(recent) if recent else
+            "Recently focused: (none yet: is the KWin script enabled?)")
+
+    def _apps_changed(self, text):
+        profile = self._current_profile()
+        if profile is None:
+            return
+        apps = [a.strip() for a in text.split(",") if a.strip()]
+        if apps:
+            profile["apps"] = apps
+        else:
+            profile.pop("apps", None)
+
+    def _fallback_changed(self, name):
+        if name:
+            self.cfg.setdefault("auto_profile", {"enabled": True})
+            self.cfg["auto_profile"]["fallback"] = name
+
+    def _reload_fallback(self):
+        names = lcdconfig.profile_names(self.cfg)
+        current = (self.cfg.get("auto_profile") or {}).get(
+            "fallback", lcdconfig.DEFAULT_PROFILE)
+        self.auto_fallback.blockSignals(True)
+        self.auto_fallback.clear()
+        self.auto_fallback.addItems(names)
+        self.auto_fallback.setCurrentText(
+            current if current in names else lcdconfig.DEFAULT_PROFILE)
+        self.auto_fallback.blockSignals(False)
+
     def _reload_profile_list(self, select=0):
+        self._reload_fallback()
         self.profile_list.blockSignals(True)
         self.profile_list.clear()
         for p in self.cfg["profiles"]:
@@ -595,6 +657,8 @@ class SettingsWindow(QMainWindow):
         self._load_bindings(self._current_profile())
 
     def _load_bindings(self, profile):
+        self.profile_apps.setText(", ".join((profile or {}).get("apps", [])))
+        self.profile_apps.setEnabled(profile is not None)
         self.bindings.blockSignals(True)
         bindings = (profile or {}).get("bindings", {})
         for b in range(31):

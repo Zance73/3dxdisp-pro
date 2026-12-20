@@ -114,6 +114,11 @@ DEFAULT_CONFIG = {
     # profiles: [{"name": ..., "bindings": {"12": {"label": ..., "keys":
     # "ctrl+z"}, ...}}]
     "profiles": [],
+    # Automatic profile switching (KDE Plasma, see focuswatch.py): a profile
+    # whose "apps" list names the focused window's class is activated; any
+    # other window activates "fallback". Only active once at least one
+    # profile lists an application, so manual-only setups are unaffected.
+    "auto_profile": {"enabled": True, "fallback": "default"},
 }
 
 DEFAULT_PROFILE = "default"
@@ -131,6 +136,24 @@ def get_profile(cfg, name):
     return None
 
 
+def auto_profile_active(cfg):
+    """True when automatic switching is on and some profile lists apps."""
+    return bool((cfg.get("auto_profile") or {}).get("enabled")) and any(
+        p.get("apps") for p in cfg.get("profiles", []))
+
+
+def profile_for_app(cfg, ids):
+    """Profile to activate for a window identified by ids (lower-case class
+    names from focuswatch). Returns the fallback when nothing matches."""
+    ids = {i.lower() for i in ids if i}
+    for p in cfg.get("profiles", []):
+        apps = {a.strip().lower() for a in p.get("apps", []) if a.strip()}
+        if apps & ids:
+            return p["name"]
+    fallback = (cfg.get("auto_profile") or {}).get("fallback", DEFAULT_PROFILE)
+    return fallback if fallback in profile_names(cfg) else DEFAULT_PROFILE
+
+
 def load_state():
     try:
         with open(STATE_FILE) as fp:
@@ -140,10 +163,13 @@ def load_state():
 
 
 def save_state(state):
+    """Merge state into the state file (other keys are kept)."""
     os.makedirs(CONFIG_DIR, exist_ok=True)
+    merged = load_state()
+    merged.update(state)
     tmp = STATE_FILE + ".tmp"
     with open(tmp, "w") as fp:
-        json.dump(state, fp)
+        json.dump(merged, fp)
     os.replace(tmp, STATE_FILE)
 
 

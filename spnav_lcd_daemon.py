@@ -31,6 +31,10 @@ to spacenavd; every press gives on-screen feedback):
   OK            confirm / refresh         Back       close / first page
   Settings      help overlay
 
+Automatic profiles (KDE Plasma): with the KWin script kwin/spacepilot-lcd-focus
+installed, the profile whose "apps" list names the focused application is
+activated on every window switch (see focuswatch.py).
+
 Note: while the daemon runs it holds the LCD interface claimed; stop it
 (systemctl --user stop spacepilot-lcd) before using spplcd.py manually.
 """
@@ -46,6 +50,7 @@ import aiusage
 import applets
 import lcdconfig
 import updates
+from focuswatch import FocusWatcher
 from notifications import NotificationListener
 from spnav_client import SpnavClient
 from spplcd import SpacePilotLCD
@@ -95,6 +100,8 @@ def main():
     # Menu button toggles a software "bank": in bank 2, keys 1-5 trigger
     # the bindings of buttons 17-21 ("6"-"10"), like 3DxWare does.
     fn_bank = 1
+    focus = None            # focuswatch.FocusWatcher, while auto profiles are on
+    recent_apps = list(lcdconfig.load_state().get("recent_apps", []))
 
     def valid_profiles():
         nonlocal active_profile
@@ -187,6 +194,15 @@ def main():
 
     def apply_config():
         nonlocal spnav, notif_listener, ai, updater, page, dirty, brightness
+        nonlocal focus
+        if lcdconfig.auto_profile_active(cfg) and focus is None:
+            focus = FocusWatcher()
+            if focus.error:
+                print(f"Auto profile unavailable: {focus.error}",
+                      file=sys.stderr)
+        elif not lcdconfig.auto_profile_active(cfg) and focus is not None:
+            focus.stop()
+            focus = None
         if need_spnav() and spnav is None:
             spnav = SpnavClient(on_button=on_spacemouse_button)
         ai_cfg = ai_page()
@@ -315,6 +331,22 @@ def main():
                     lcd.set_brightness(brightness)
                 apply_config()
                 set_osd("Settings applied")
+
+            # Automatic profile: follow the application with the focus.
+            ids = focus.poll() if focus is not None else None
+            if ids:
+                if ids[0] not in recent_apps[:1]:
+                    print(f"active window: {' / '.join(ids)}", file=sys.stderr)
+                if ids[0] not in recent_apps:
+                    recent_apps.insert(0, ids[0])
+                    del recent_apps[10:]
+                    lcdconfig.save_state({"recent_apps": recent_apps})
+                target = lcdconfig.profile_for_app(cfg, ids)
+                if target != active_profile:
+                    active_profile = target
+                    fn_bank = 1
+                    lcdconfig.save_state({"active_profile": active_profile})
+                    set_osd(f"Profile: {active_profile}")
 
             minute = datetime.now().strftime("%H:%M")
             if minute != last_minute:
@@ -449,6 +481,8 @@ def main():
 
     if spnav:
         spnav.stop()
+    if focus:
+        focus.stop()
     if ai:
         ai.stop()
     if updater:

@@ -366,6 +366,36 @@ active, Menu is reserved for this; with `default` it stays native.)
 Fit, modifiers). The function keys (buttons 12-21) are unbound by default,
 which makes them ideal for profile bindings without double-handling.
 
+### Automatic profile per application (KDE Plasma)
+
+Like 3DxWare on Windows, the active profile can follow the application that
+has the focus: Firefox gets your browser profile, Dolphin your file-manager
+profile, every other window the fallback profile.
+
+Wayland lets no client ask which window has the focus, so KWin tells us: a
+tiny KWin script (`kwin/spacepilot-lcd-focus`, 20 lines) calls the daemon
+over the session bus on every window switch, passing only the window's class
+names. The daemon owns `org.spacepilotlcd.Focus` for that (`focuswatch.py`,
+using the pure-Python `jeepney` library).
+
+```bash
+./install-autoprofile.sh              # jeepney + KWin script, enables it
+./install-autoprofile.sh --uninstall  # remove the KWin script
+```
+
+Then, in the settings app's **Profiles** tab, fill **Applications** for each
+profile with window classes, comma-separated (`firefox`, `org.kde.dolphin`,
+`blender`...). The classes of the windows you focused recently are listed
+under the field, and the daemon logs each switch
+(`journalctl --user -u spacepilot-lcd -f`). **Other windows** picks the
+profile used for everything else (`default` = no injection).
+
+- Switching only starts once at least one profile lists an application, so
+  a manual-only setup behaves exactly as before. A profile chosen by hand
+  from the LCD stays until the next window switch.
+- Plasma 6 (KWin 6) only, from a source install (the standalone binaries do
+  not include it). Other compositors could feed the same D-Bus method.
+
 ### Bezel keys
 
 **Screen saver**: optionally, after a configurable idle time (no bezel keys,
