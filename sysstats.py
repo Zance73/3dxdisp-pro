@@ -7,6 +7,7 @@ import glob
 import os
 import shutil
 import subprocess
+import threading
 import time
 
 
@@ -23,6 +24,13 @@ class SystemStats:
         self._cpu_temp_file = self._find_temp(("k10temp", "zenpower",
                                                "coretemp"))
         self._gpu_temp_file = self._find_temp(("amdgpu",))
+        # nvidia-smi can take from 100 ms to over a second (it may wake a
+        # hybrid laptop's GPU), so it runs in a thread and gpu() returns the
+        # last result: the LCD daemon's loop, and the bezel keys, never wait.
+        self._nv_result = None
+        self._nv_time = 0.0
+        self._nv_busy = False
+        self._nv_lock = threading.Lock()
 
     @staticmethod
     def _find_temp(names):
@@ -101,17 +109,31 @@ class SystemStats:
             return (busy or 0, (used or 0) / 2**30, (total or 0) / 2**30,
                     temp / 1000 if temp else None)
         if self._nvidia:
-            try:
-                out = subprocess.run(
-                    ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,"
-                     "memory.total,temperature.gpu",
-                     "--format=csv,noheader,nounits"],
-                    capture_output=True, text=True, timeout=2).stdout.split(",")
-                return (float(out[0]), float(out[1]) / 1024,
-                        float(out[2]) / 1024, float(out[3]))
-            except Exception:
-                return None
+            with self._nv_lock:
+                stale = time.time() - self._nv_time > 1.5
+                if stale and not self._nv_busy:
+                    self._nv_busy = True
+                    threading.Thread(target=self._query_nvidia,
+                                     daemon=True).start()
+                return self._nv_result
         return None
+
+    def _query_nvidia(self):
+        result = None
+        try:
+            out = subprocess.run(
+                ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,"
+                 "memory.total,temperature.gpu",
+                 "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=5).stdout.split(",")
+            result = (float(out[0]), float(out[1]) / 1024,
+                      float(out[2]) / 1024, float(out[3]))
+        except Exception:
+            pass
+        with self._nv_lock:
+            self._nv_result = result
+            self._nv_time = time.time()
+            self._nv_busy = False
 
     def cpu_temp(self):
         temp = (self._read_int(self._cpu_temp_file)

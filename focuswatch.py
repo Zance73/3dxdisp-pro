@@ -12,17 +12,17 @@ calls the D-Bus method below every time a window is activated:
     method    WindowActivated(s resourceClass, s desktopFileName, s resourceName)
 
 This module owns that name on the session bus (with jeepney, a pure-Python
-D-Bus library) and keeps the latest window. When it starts it asks KWin to
-reload the script, so the window that already has the focus is reported at
-once instead of at the next switch.
+D-Bus library) and keeps the latest window. The window that already has the
+focus when the daemon starts is picked up at the next window switch (asking
+KWin to reload the script could leave it unloaded).
 """
 
 import sys
 import threading
 
 try:
-    from jeepney import DBusAddress, HeaderFields, MessageType, new_error, \
-        new_method_call, new_method_return
+    from jeepney import HeaderFields, MessageType, new_error, \
+        new_method_return
     from jeepney.bus_messages import message_bus
     from jeepney.io.blocking import open_dbus_connection
 except ImportError:          # optional dependency
@@ -31,7 +31,6 @@ except ImportError:          # optional dependency
 BUS_NAME = "org.spacepilotlcd.Focus"
 OBJECT_PATH = "/Focus"
 INTERFACE = "org.spacepilotlcd.Focus"
-KWIN_SCRIPT_ID = "spacepilot-lcd-focus"
 
 
 class FocusWatcher:
@@ -73,7 +72,6 @@ class FocusWatcher:
                 print(f"Auto profile: {self.error}", file=sys.stderr)
                 return
             print(f"Auto profile: listening as {BUS_NAME}", file=sys.stderr)
-            self._resync_kwin(conn)
             while not self._stop.is_set():
                 try:
                     msg = conn.receive(timeout=1.0)
@@ -104,19 +102,3 @@ class FocusWatcher:
         else:
             conn.send(new_error(msg, "org.freedesktop.DBus.Error.UnknownMethod",
                                 "s", (f"No method {member}",)))
-
-    @staticmethod
-    def _resync_kwin(conn):
-        """Reload the KWin script so it reports the current window now.
-
-        Sent without waiting for the replies: the reloaded script calls us
-        back at once, and that call must reach the receive loop (replies
-        and errors are ignored there)."""
-        scripting = DBusAddress("/Scripting", bus_name="org.kde.KWin",
-                                interface="org.kde.kwin.Scripting")
-        try:
-            conn.send(new_method_call(scripting, "unloadScript", "s",
-                                      (KWIN_SCRIPT_ID,)))
-            conn.send(new_method_call(scripting, "start"))
-        except Exception as err:     # not on KWin, or script not installed
-            print(f"Auto profile: KWin resync skipped ({err})", file=sys.stderr)

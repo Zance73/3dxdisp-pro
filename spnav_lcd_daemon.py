@@ -39,8 +39,10 @@ Note: while the daemon runs it holds the LCD interface claimed; stop it
 (systemctl --user stop spacepilot-lcd) before using spplcd.py manually.
 """
 
+import queue
 import signal
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -67,6 +69,44 @@ KEY_RIGHT, KEY_LEFT, KEY_DOWN, KEY_UP = 0x10, 0x20, 0x40, 0x80
 KEY_LIGHT = 0x200
 
 HELP_SECONDS = 6
+
+
+class BezelReader:
+    """Reads the bezel keys in a thread of its own, with a read always
+    pending on endpoint 0x81, and queues the 16-bit key masks.
+
+    The main loop used to read the keys only between two frames: a press
+    made while a page was being drawn and sent (or while a blocking call ran)
+    waited for it, and quick presses could merge. Now the loop just waits on
+    the queue, handles every pending mask, then draws once. libusb allows
+    this read and the frame writes on endpoint 0x02 at the same time.
+    A None in the queue means the device failed (see .error)."""
+
+    def __init__(self, dev):
+        self.queue = queue.Queue()
+        self.error = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(dev,),
+                                        daemon=True)
+        self._thread.start()
+
+    def _run(self, dev):
+        while not self._stop.is_set():
+            try:
+                data = dev.read(KEY_ENDPOINT, 8, timeout=500)
+            except usb.core.USBTimeoutError:
+                continue
+            except usb.core.USBError as err:
+                if not self._stop.is_set():
+                    self.error = err
+                    self.queue.put(None)
+                return
+            for i in range(0, len(data) - 1, 2):
+                self.queue.put(data[i] | (data[i + 1] << 8))
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(1.5)
 
 
 def main():
@@ -150,6 +190,7 @@ def main():
                   file=sys.stderr)
 
     lcd = None
+    keys = None             # BezelReader for the connected LCD
     page = 0
     brightness = int(cfg["brightness"])
     light_on = True
@@ -318,6 +359,7 @@ def main():
             try:
                 lcd = SpacePilotLCD()
                 lcd.set_brightness(brightness if light_on else 0)
+                keys = BezelReader(lcd.dev)
                 dirty = True
             except (IOError, usb.core.USBError) as err:
                 print(f"LCD unavailable, retrying: {err}", file=sys.stderr)
@@ -460,15 +502,22 @@ def main():
                 last_render = now
                 dirty = False
 
-            # Poll the bezel keys; the timeout paces the loop, faster when
-            # the current page wants frequent refreshes.
+            # Wait for bezel keys; the timeout paces the loop, faster when
+            # the current page wants frequent refreshes. Every pending mask
+            # is handled before the next frame is drawn.
             timeout = min(500, int(applets.refresh_interval(current) * 1000))
             try:
-                data = lcd.dev.read(KEY_ENDPOINT, 8, timeout=max(50, timeout))
-            except usb.core.USBTimeoutError:
+                masks = [keys.queue.get(timeout=max(50, timeout) / 1000)]
+            except queue.Empty:
                 continue
-            for i in range(0, len(data) - 1, 2):
-                mask = data[i] | (data[i + 1] << 8)
+            while True:
+                try:
+                    masks.append(keys.queue.get_nowait())
+                except queue.Empty:
+                    break
+            for mask in masks:
+                if mask is None:
+                    raise usb.core.USBError(f"bezel keys: {keys.error}")
                 new_bits = mask & ~pressed_mask
                 pressed_mask = mask
                 for shift in range(16):
@@ -477,6 +526,9 @@ def main():
                         handle_key(bit)
         except usb.core.USBError as err:
             print(f"USB error, reconnecting: {err}", file=sys.stderr)
+            if keys is not None:
+                keys.stop()
+                keys = None
             try:
                 lcd.close()
             except Exception:
@@ -494,6 +546,8 @@ def main():
         updater.stop()
     if notif_listener:
         notif_listener.stop()
+    if keys is not None:
+        keys.stop()
     if lcd is not None:
         lcd.close()
 
