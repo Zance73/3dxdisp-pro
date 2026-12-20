@@ -51,6 +51,7 @@ import usb.core
 import aiusage
 import applets
 import lcdconfig
+from appicons import AppIcons
 import updates
 from focuswatch import FocusWatcher
 from notifications import NotificationListener
@@ -143,6 +144,8 @@ def main():
     focus = None            # focuswatch.FocusWatcher, while auto profiles are on
     recent_apps = list(lcdconfig.load_state().get("recent_apps", []))
     focused_app = ""
+    focused_ids = ()
+    icons = AppIcons(size=20)   # header icon of the focused application
 
     def valid_profiles():
         nonlocal active_profile
@@ -385,6 +388,7 @@ def main():
                 if ids[0] not in recent_apps[:1]:
                     print(f"active window: {' / '.join(ids)}", file=sys.stderr)
                 focused_app = ids[0]
+                focused_ids = ids
                 dirty = True        # the header shows the focused app
                 if ids[0] not in recent_apps:
                     recent_apps.insert(0, ids[0])
@@ -397,6 +401,9 @@ def main():
                     fn_bank = 1
                     lcdconfig.save_state({"active_profile": active_profile})
                     set_osd(f"Profile: {active_profile}")
+
+            if icons.ready():           # an icon finished loading
+                dirty = True
 
             minute = datetime.now().strftime("%H:%M")
             if minute != last_minute:
@@ -483,6 +490,7 @@ def main():
                            "names": names,
                            "active": active_profile,
                            "app": focused_app,
+                           "icon": icons.get(focused_ids),
                            "sel": sel,
                            "bindings": (sel_profile or {}).get("bindings",
                                                                {}),

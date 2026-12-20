@@ -456,7 +456,13 @@ def render_active_profile_windows(cfg, ui):
     d.rectangle([0, 0, WIDTH - 1, 26], fill=_W_BAR)
     clock = datetime.now().strftime("%H:%M")
     clock_w = d.textlength(clock, font=big)
-    d.text((8, 13), _fit(d, _app_title(ui), big, WIDTH - clock_w - 28),
+    x = 8
+    icon = ui.get("icon")
+    if icon is not None:             # the focused application's icon
+        img.paste(icon, (x + (20 - icon.width) // 2, 3 + (20 - icon.height) // 2),
+                  icon)
+        x += 26
+    d.text((x, 13), _fit(d, _app_title(ui), big, WIDTH - clock_w - 20 - x),
            fill=_W_TEXT, anchor="lm", font=big)
     d.text((WIDTH - 8, 13), clock, fill=_W_ACCENT, anchor="rm", font=big)
 
