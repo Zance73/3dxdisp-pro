@@ -33,6 +33,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog,
+    QDialogButtonBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
@@ -531,6 +532,17 @@ class SettingsWindow(QMainWindow):
             btn.clicked.connect(slot)
             row.addWidget(btn)
         left.addLayout(row)
+        row = QHBoxLayout()
+        for text, tip, slot in (
+                ("Import...", "Add profiles from a JSON file",
+                 self._profiles_import),
+                ("Export...", "Save profiles to a JSON file",
+                 self._profiles_export)):
+            btn = QPushButton(text)
+            btn.setToolTip(tip)
+            btn.clicked.connect(slot)
+            row.addWidget(btn)
+        left.addLayout(row)
 
         # Automatic switching: window classes that activate this profile.
         left.addWidget(QLabel("<b>Applications</b> (automatic switching)"))
@@ -734,6 +746,120 @@ class SettingsWindow(QMainWindow):
                     f"Delete profile '{name}'?") == QMessageBox.Yes:
                 del self.cfg["profiles"][row]
                 self._reload_profile_list(row)
+
+    # ----- profile files ----------------------------------------------------
+
+    def _profiles_export(self):
+        profiles = self.cfg["profiles"]
+        if not profiles:
+            QMessageBox.information(self, "Export profiles",
+                                    "There is no profile to export.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Export profiles")
+        box = QVBoxLayout(dialog)
+        box.addWidget(QLabel("Profiles to export:"))
+        checks = QListWidget()
+        for p in profiles:
+            item = QListWidgetItem(p["name"])
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked)
+            checks.addItem(item)
+        box.addWidget(checks)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok
+                                   | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        box.addWidget(buttons)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        chosen = [p for n, p in enumerate(profiles)
+                  if checks.item(n).checkState() == Qt.Checked]
+        if not chosen:
+            return
+        default = (chosen[0]["name"] if len(chosen) == 1
+                   else "spacepilot-profiles")
+        default = "".join(c if c.isalnum() or c in "-_ " else "_"
+                          for c in default).strip() or "profiles"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export profiles",
+            os.path.join(os.path.expanduser("~"), default + ".json"),
+            "Profile files (*.json)")
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            lcdconfig.export_profiles(path, chosen)
+        except OSError as err:
+            QMessageBox.warning(self, "Export profiles",
+                                f"Could not write the file:\n{err}")
+            return
+        self.statusBar().showMessage(
+            f"Exported {len(chosen)} profile(s) to {path}", 6000)
+
+    def _profiles_import(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import profiles", os.path.expanduser("~"),
+            "Profile files (*.json);;All files (*)")
+        if not path:
+            return
+        try:
+            incoming = lcdconfig.read_profiles(path)
+        except lcdconfig.ProfileFileError as err:
+            QMessageBox.warning(self, "Import profiles",
+                                f"This file cannot be imported:\n{err}")
+            return
+        added = replaced = skipped = 0
+        remembered = None            # choice kept with "Same for all"
+        for p in incoming:
+            existing = lcdconfig.get_profile(self.cfg, p["name"])
+            if existing is None:
+                self.cfg["profiles"].append(p)
+                added += 1
+                continue
+            choice = remembered or self._ask_conflict(p["name"])
+            if isinstance(choice, tuple):
+                choice, remembered = choice[0], choice[0]
+            if choice == "replace":
+                index = self.cfg["profiles"].index(existing)
+                self.cfg["profiles"][index] = p
+                replaced += 1
+            elif choice == "keep":
+                p["name"] = lcdconfig.unique_profile_name(self.cfg, p["name"])
+                self.cfg["profiles"].append(p)
+                added += 1
+            else:
+                skipped += 1
+        self._reload_profile_list(self.profile_list.currentRow())
+        parts = [f"{added} added"]
+        if replaced:
+            parts.append(f"{replaced} replaced")
+        if skipped:
+            parts.append(f"{skipped} skipped")
+        self.statusBar().showMessage(
+            "Import: " + ", ".join(parts)
+            + (" - click Apply to save." if added or replaced else "."),
+            10000)
+
+    def _ask_conflict(self, name):
+        """'replace', 'keep' or 'skip' for a profile name already in use;
+        a 1-tuple when the choice should apply to the remaining ones."""
+        box = QMessageBox(self)
+        box.setWindowTitle("Import profiles")
+        box.setIcon(QMessageBox.Question)
+        box.setText(f"A profile named '{name}' already exists.")
+        replace = box.addButton("Replace", QMessageBox.DestructiveRole)
+        keep = box.addButton("Keep both", QMessageBox.AcceptRole)
+        skip = box.addButton("Skip", QMessageBox.RejectRole)
+        box.setDefaultButton(keep)
+        same = QCheckBox("Same choice for the other conflicts")
+        box.setCheckBox(same)
+        box.exec()
+        clicked = box.clickedButton()
+        choice = ("replace" if clicked is replace
+                  else "keep" if clicked is keep else "skip")
+        return (choice,) if same.isChecked() else choice
 
     # ----- page list management --------------------------------------------
 

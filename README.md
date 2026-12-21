@@ -348,8 +348,16 @@ navigation. Injection happens through a **uinput virtual keyboard**
 - **Keys syntax**: `ctrl+shift+z`, `tab`, `g`, `f12`, `ctrl+pagedown`,
   `kp_plus`... Letters, digits, F-keys, navigation and modifiers are
   layout-independent; for arithmetic symbols prefer the `kp_*` numpad names.
+- **Import / Export**: the Profiles tab saves the profiles you tick to a
+  JSON file (name, applications for automatic switching, label + keys per
+  button) and imports such files back — handy for backups, a second
+  computer or sharing a profile. Import also reads any file with a
+  `profiles` list, such as `config.json` or the examples below. When an
+  imported profile has the name of an existing one you choose *Replace*,
+  *Keep both* (renamed "Name (2)") or *Skip*. Files are checked before
+  anything changes; imported profiles are saved with **Apply**.
 - Example profiles in [`examples/profiles.json`](examples/profiles.json)
-  (Blender Edit / Blender Sculpt / LibreOffice Calc).
+  (Blender Edit / Blender Sculpt / LibreOffice Calc), importable as is.
 
 **Permissions**: writing to `/dev/uinput` is required. On many modern systems
 logind already grants the seated user an ACL (check with `getfacl

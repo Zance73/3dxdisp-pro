@@ -157,6 +157,132 @@ def profile_for_app(cfg, ids):
     return fallback if fallback in profile_names(cfg) else DEFAULT_PROFILE
 
 
+# --------------------------------------------------------------------------
+# Profile files (import / export from the settings app)
+# --------------------------------------------------------------------------
+PROFILES_FORMAT = "spacepilot-lcd-profiles"
+PROFILES_VERSION = 1
+_MAX_FILE = 1 << 20          # an exported file is a few KiB
+_MAX_PROFILES = 200
+_MAX_APPS = 50
+
+
+class ProfileFileError(ValueError):
+    """The file cannot be imported (the message says why)."""
+
+
+def export_profiles(path, profiles):
+    """Write profiles (name, apps, bindings) to path as JSON."""
+    data = {"format": PROFILES_FORMAT, "version": PROFILES_VERSION,
+            "profiles": [_clean_profile(p) for p in profiles]}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fp:
+        json.dump(data, fp, indent=2, ensure_ascii=False)
+        fp.write("\n")
+    os.replace(tmp, path)
+
+
+def _clean_profile(p):
+    out = {"name": p["name"]}
+    if p.get("apps"):
+        out["apps"] = list(p["apps"])
+    out["bindings"] = {k: {"label": b.get("label", ""),
+                           "keys": b.get("keys", "")}
+                       for k, b in sorted(p.get("bindings", {}).items(),
+                                          key=lambda kv: (len(kv[0]), kv[0]))}
+    return out
+
+
+def _text(value, what, limit):
+    if not isinstance(value, str):
+        raise ProfileFileError(f"{what}: text expected")
+    value = value.strip()
+    if len(value) > limit or any(ord(c) < 32 for c in value):
+        raise ProfileFileError(f"{what}: invalid text")
+    return value
+
+
+def _parse_profile(raw, n):
+    if not isinstance(raw, dict):
+        raise ProfileFileError(f"profile {n}: object expected")
+    name = _text(raw.get("name"), f"profile {n} name", 64)
+    if not name or name == DEFAULT_PROFILE:
+        raise ProfileFileError(f"profile {n}: invalid name {name!r}")
+    where = f"profile '{name}'"
+    profile = {"name": name}
+    apps = raw.get("apps", [])
+    if isinstance(apps, str):
+        apps = apps.split(",")
+    if not isinstance(apps, list) or len(apps) > _MAX_APPS:
+        raise ProfileFileError(f"{where}: invalid apps list")
+    apps = [a for a in (_text(a, f"{where} app", 200) for a in apps) if a]
+    if apps:
+        profile["apps"] = apps
+    bindings = raw.get("bindings", {})
+    if not isinstance(bindings, dict):
+        raise ProfileFileError(f"{where}: invalid bindings")
+    profile["bindings"] = {}
+    for button, b in bindings.items():
+        if not (isinstance(button, str) and button.isdigit()
+                and 1 <= int(button) <= 30):
+            raise ProfileFileError(f"{where}: invalid button {button!r}")
+        if not isinstance(b, dict):
+            raise ProfileFileError(f"{where}, button {button}: object expected")
+        label = _text(b.get("label", ""), f"{where} label", 100)
+        keys = _text(b.get("keys", ""), f"{where} keys", 64)
+        if label or keys:
+            profile["bindings"][str(int(button))] = {"label": label,
+                                                     "keys": keys}
+    return profile
+
+
+def read_profiles(path):
+    """Profiles from a JSON file: an export from the settings app, any file
+    with a "profiles" list (examples/profiles.json, config.json), a list of
+    profiles or a single profile. Raises ProfileFileError."""
+    try:
+        if os.path.getsize(path) > _MAX_FILE:
+            raise ProfileFileError("file too large for a profile file")
+        with open(path, encoding="utf-8") as fp:
+            data = json.load(fp)
+    except ProfileFileError:
+        raise
+    except OSError as err:
+        raise ProfileFileError(f"cannot read the file: {err.strerror}")
+    except (ValueError, UnicodeDecodeError) as err:
+        raise ProfileFileError(f"not a valid JSON file ({err})")
+    if isinstance(data, dict) and "profiles" in data:
+        version = data.get("version", PROFILES_VERSION)
+        if data.get("format") == PROFILES_FORMAT and (
+                not isinstance(version, int) or version > PROFILES_VERSION):
+            raise ProfileFileError(
+                "file made by a newer version of the settings app")
+        data = data["profiles"]
+    elif isinstance(data, dict) and "name" in data:
+        data = [data]
+    if not isinstance(data, list):
+        raise ProfileFileError("no profiles found in this file")
+    if len(data) > _MAX_PROFILES:
+        raise ProfileFileError("too many profiles in this file")
+    profiles = [_parse_profile(raw, n) for n, raw in enumerate(data, 1)]
+    names = [p["name"] for p in profiles]
+    if len(set(names)) != len(names):
+        raise ProfileFileError("the file lists the same profile twice")
+    if not profiles:
+        raise ProfileFileError("no profiles found in this file")
+    return profiles
+
+
+def unique_profile_name(cfg, name):
+    """name, or 'name (2)', 'name (3)'... if it is taken."""
+    taken = set(profile_names(cfg))
+    n, candidate = 2, name
+    while candidate in taken:
+        candidate = f"{name} ({n})"
+        n += 1
+    return candidate
+
+
 def load_state():
     try:
         with open(STATE_FILE) as fp:
