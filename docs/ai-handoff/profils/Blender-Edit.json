@@ -1,0 +1,46 @@
+{
+  "format": "spacepilot-lcd-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "name": "Blender Edit",
+      "apps": [
+        "blender"
+      ],
+      "bindings": {
+        "12": {
+          "label": "Toggle Edit mode",
+          "keys": "tab"
+        },
+        "13": {
+          "label": "Move (grab)",
+          "keys": "g"
+        },
+        "14": {
+          "label": "Rotate",
+          "keys": "r"
+        },
+        "15": {
+          "label": "Scale",
+          "keys": "s"
+        },
+        "16": {
+          "label": "Extrude",
+          "keys": "e"
+        },
+        "17": {
+          "label": "Loop cut",
+          "keys": "ctrl+r"
+        },
+        "18": {
+          "label": "Undo",
+          "keys": "ctrl+z"
+        },
+        "19": {
+          "label": "Redo",
+          "keys": "ctrl+shift+z"
+        }
+      }
+    }
+  ]
+}

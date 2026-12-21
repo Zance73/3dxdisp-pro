@@ -1,0 +1,42 @@
+{
+  "format": "spacepilot-lcd-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "name": "LibreOffice Calc",
+      "apps": [
+        "libreoffice-calc"
+      ],
+      "bindings": {
+        "12": {
+          "label": "Undo",
+          "keys": "ctrl+z"
+        },
+        "13": {
+          "label": "Redo",
+          "keys": "ctrl+y"
+        },
+        "14": {
+          "label": "Next sheet",
+          "keys": "ctrl+pagedown"
+        },
+        "15": {
+          "label": "Prev sheet",
+          "keys": "ctrl+pageup"
+        },
+        "16": {
+          "label": "Save",
+          "keys": "ctrl+s"
+        },
+        "17": {
+          "label": "Bold",
+          "keys": "ctrl+b"
+        },
+        "18": {
+          "label": "Sum",
+          "keys": "alt+equal"
+        }
+      }
+    }
+  ]
+}
