@@ -2,7 +2,14 @@
 
 Document destiné à une IA (ou un humain) qui reprend le projet. Il résume
 le contexte, l'état du code, les conventions et ce qui reste à faire.
+Il ne dépend d'aucun assistant en particulier : le travail a été fait avec
+Claude et doit pouvoir être poursuivi avec un autre (par exemple Mistral
+Le Chat / Vibe) à partir de ce seul fichier et du dépôt.
 Dernière mise à jour : 21 décembre 2026.
+
+**Pour reprendre** : lire ce fichier en entier, puis partir de `main`
+(section 3), respecter les règles de la section 2, tester comme en
+section 6. Les points ouverts sont en section 8.
 
 ---
 
@@ -42,7 +49,7 @@ dépôt.
 3. **Montrer des captures/maquettes avant de modifier l'affichage**, pour
    valider qu'on parle de la même chose ; proposer un **plan d'attaque**
    avant une nouvelle fonctionnalité et poser les questions utiles.
-4. **Une branche par chantier** (`claude/...`), pour garder une trace ;
+4. **Une branche par chantier** (`claude/...`, `mistral/...`…), pour garder une trace ;
    **merge global vers `main` plus tard**, uniquement quand l'utilisateur
    confirme que les tests sont concluants (lui redemander avant).
 5. Commandes à donner : compatibles **fish**.
@@ -53,16 +60,29 @@ dépôt.
 
 ## 3. Branches et historique
 
-Toutes les branches de travail partent de `main` du fork et s'empilent :
+Les trois branches de travail sont parties de `main` du fork, empilées :
 
 | Branche | Contenu | Statut |
 |---|---|---|
-| `claude/auto-profile-test` | Profil auto par application + optimisation réactivité (c3dfdb0, 954b280, 40b0a05) | Validé sur matériel |
-| `claude/windows-profile-view` | + vue « façon 3DxWare », icône d'app, en-tête unifié, surbrillance du banc actif, suppression du bandeau OSD au changement de banc (c1d711d → ede76de) | Validé sur matériel |
-| `claude/profile-import-export` | + import/export des profils en JSON (aaf58e8) | Testé en conteneur, **à tester sur la machine** |
+| `claude/auto-profile-test` | Profil auto par application + optimisation réactivité (c3dfdb0, 954b280, 40b0a05) | Validé sur matériel, mergé |
+| `claude/windows-profile-view` | + vue « façon 3DxWare », icône d'app, en-tête unifié, surbrillance du banc actif, suppression du bandeau OSD au changement de banc (c1d711d → ede76de) | Validé sur matériel, mergé |
+| `claude/profile-import-export` | + import/export des profils en JSON (aaf58e8) + cette synthèse (cd45a89) | Import et export validés sur matériel, mergé |
 
-`claude/profile-import-export` contient donc **tout**. C'est la branche à
-utiliser pour la période de test et la base du futur merge vers `main`.
+**Merge global fait** le 21 décembre 2026 via la pull request
+[#1](https://github.com/Zance73/3dxdisp-pro/pull/1) (merge commit
+`56ef569`, historique conservé). Les branches `claude/*` sont gardées
+pour la trace.
+
+**`main` est désormais la base** de tout nouveau chantier : créer une
+branche dédiée à partir de `main`, et ne la merger (pull request sur le
+fork, jamais vers l'amont) qu'après validation par l'utilisateur. Le
+préfixe `claude/` est historique ; un autre préfixe (par exemple
+`mistral/...`) convient, l'important est une branche par chantier.
+
+Commits : l'auteur utilisé dans le dépôt est
+`3dxdisp-pro user <user@localhost>` (pas de nom ni d'e-mail réels,
+cf. règle 6), par exemple
+`git -c user.name="3dxdisp-pro user" -c user.email=user@localhost commit ...`.
 
 Installation chez l'utilisateur : mode **source** (`install.sh`), le
 service systemd utilisateur `spacepilot-lcd` exécute directement
@@ -73,7 +93,7 @@ actif est donc celui de la branche extraite dans `~/3dxdisp-pro`
 Commandes utiles côté utilisateur (fish) :
 
 ```fish
-cd ~/3dxdisp-pro; and git fetch origin; and git checkout claude/profile-import-export; and git pull
+cd ~/3dxdisp-pro; and git fetch origin; and git checkout main; and git pull
 systemctl --user restart spacepilot-lcd
 journalctl --user -u spacepilot-lcd -b
 ```
@@ -214,13 +234,13 @@ par le daemon), état : `~/.config/spacepilot-lcd/state.json`.
 
 ## 8. Reste à faire / idées
 
-1. **Tests utilisateur** de la branche `claude/profile-import-export`
-   (import/export) sur la machine, puis période de test au quotidien.
-2. **Merge global vers `main`** du fork quand l'utilisateur le confirme
-   (éventuellement via une pull request pour relecture).
-3. Abandonné : choix des couleurs des textes dans les paramètres
+1. ~~Tests utilisateur de l'import/export~~ : faits, concluants.
+2. ~~Merge global vers `main`~~ : fait (PR #1).
+3. Utilisation au quotidien sur `main` ; corriger au fil de l'eau sur
+   des branches dédiées.
+4. Abandonné : choix des couleurs des textes dans les paramètres
    (l'utilisateur estime que c'est déjà couvert).
-4. Idées non demandées : vérifier les classes de fenêtre réelles
+5. Idées non demandées : vérifier les classes de fenêtre réelles
    (`blender`, `libreoffice-calc`) dans « Recently focused » ;
    éventuellement un import des profils 3DxWare (format différent,
    chantier à part, refusé pour l'instant).
