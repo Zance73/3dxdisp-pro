@@ -31,12 +31,18 @@ to spacenavd; every press gives on-screen feedback):
   OK            confirm / refresh         Back       close / first page
   Settings      help overlay
 
+Automatic profiles (KDE Plasma): with the KWin script kwin/spacepilot-lcd-focus
+installed, the profile whose "apps" list names the focused application is
+activated on every window switch (see focuswatch.py).
+
 Note: while the daemon runs it holds the LCD interface claimed; stop it
 (systemctl --user stop spacepilot-lcd) before using spplcd.py manually.
 """
 
+import queue
 import signal
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -45,7 +51,9 @@ import usb.core
 import aiusage
 import applets
 import lcdconfig
+from appicons import AppIcons
 import updates
+from focuswatch import FocusWatcher
 from notifications import NotificationListener
 from spnav_client import SpnavClient
 from spplcd import SpacePilotLCD
@@ -62,6 +70,44 @@ KEY_RIGHT, KEY_LEFT, KEY_DOWN, KEY_UP = 0x10, 0x20, 0x40, 0x80
 KEY_LIGHT = 0x200
 
 HELP_SECONDS = 6
+
+
+class BezelReader:
+    """Reads the bezel keys in a thread of its own, with a read always
+    pending on endpoint 0x81, and queues the 16-bit key masks.
+
+    The main loop used to read the keys only between two frames: a press
+    made while a page was being drawn and sent (or while a blocking call ran)
+    waited for it, and quick presses could merge. Now the loop just waits on
+    the queue, handles every pending mask, then draws once. libusb allows
+    this read and the frame writes on endpoint 0x02 at the same time.
+    A None in the queue means the device failed (see .error)."""
+
+    def __init__(self, dev):
+        self.queue = queue.Queue()
+        self.error = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(dev,),
+                                        daemon=True)
+        self._thread.start()
+
+    def _run(self, dev):
+        while not self._stop.is_set():
+            try:
+                data = dev.read(KEY_ENDPOINT, 8, timeout=500)
+            except usb.core.USBTimeoutError:
+                continue
+            except usb.core.USBError as err:
+                if not self._stop.is_set():
+                    self.error = err
+                    self.queue.put(None)
+                return
+            for i in range(0, len(data) - 1, 2):
+                self.queue.put(data[i] | (data[i + 1] << 8))
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(1.5)
 
 
 def main():
@@ -95,6 +141,11 @@ def main():
     # Menu button toggles a software "bank": in bank 2, keys 1-5 trigger
     # the bindings of buttons 17-21 ("6"-"10"), like 3DxWare does.
     fn_bank = 1
+    focus = None            # focuswatch.FocusWatcher, while auto profiles are on
+    recent_apps = list(lcdconfig.load_state().get("recent_apps", []))
+    focused_app = ""
+    focused_ids = ()
+    icons = AppIcons(size=24)   # header icon of the focused application
 
     def valid_profiles():
         nonlocal active_profile
@@ -124,8 +175,7 @@ def main():
             return
         if bnum == 0:                      # Menu: toggle function bank
             fn_bank = 2 if fn_bank == 1 else 1
-            set_osd("Function keys 6-10" if fn_bank == 2
-                    else "Function keys 1-5")
+            dirty = True                   # the page shows the bank itself
             return
         if fn_bank == 2 and 12 <= bnum <= 16:
             bnum += 5                      # keys 1-5 act as 6-10
@@ -143,6 +193,7 @@ def main():
                   file=sys.stderr)
 
     lcd = None
+    keys = None             # BezelReader for the connected LCD
     page = 0
     brightness = int(cfg["brightness"])
     light_on = True
@@ -187,6 +238,19 @@ def main():
 
     def apply_config():
         nonlocal spnav, notif_listener, ai, updater, page, dirty, brightness
+        nonlocal focus
+        # The watcher runs whenever the feature is on, so the settings app can
+        # list recently focused windows before any profile names one;
+        # switching itself waits for a profile with "apps".
+        watch = bool((cfg.get("auto_profile") or {}).get("enabled", True))
+        if watch and focus is None:
+            focus = FocusWatcher()
+            if focus.error:
+                print(f"Auto profile unavailable: {focus.error}",
+                      file=sys.stderr)
+        elif not watch and focus is not None:
+            focus.stop()
+            focus = None
         if need_spnav() and spnav is None:
             spnav = SpnavClient(on_button=on_spacemouse_button)
         ai_cfg = ai_page()
@@ -298,6 +362,7 @@ def main():
             try:
                 lcd = SpacePilotLCD()
                 lcd.set_brightness(brightness if light_on else 0)
+                keys = BezelReader(lcd.dev)
                 dirty = True
             except (IOError, usb.core.USBError) as err:
                 print(f"LCD unavailable, retrying: {err}", file=sys.stderr)
@@ -315,6 +380,29 @@ def main():
                     lcd.set_brightness(brightness)
                 apply_config()
                 set_osd("Settings applied")
+
+            # Automatic profile: follow the application with the focus.
+            ids = focus.poll() if focus is not None else None
+            if ids:
+                if ids[0] not in recent_apps[:1]:
+                    print(f"active window: {' / '.join(ids)}", file=sys.stderr)
+                focused_app = ids[0]
+                focused_ids = ids
+                dirty = True        # the header shows the focused app
+                if ids[0] not in recent_apps:
+                    recent_apps.insert(0, ids[0])
+                    del recent_apps[10:]
+                    lcdconfig.save_state({"recent_apps": recent_apps})
+                target = (lcdconfig.profile_for_app(cfg, ids)
+                          if lcdconfig.auto_profile_active(cfg) else None)
+                if target is not None and target != active_profile:
+                    active_profile = target
+                    fn_bank = 1
+                    lcdconfig.save_state({"active_profile": active_profile})
+                    set_osd(f"Profile: {active_profile}")
+
+            if icons.ready():           # an icon finished loading
+                dirty = True
 
             minute = datetime.now().strftime("%H:%M")
             if minute != last_minute:
@@ -400,6 +488,8 @@ def main():
                        "profiles_ui": {
                            "names": names,
                            "active": active_profile,
+                           "app": focused_app,
+                           "icon": icons.get(focused_ids),
                            "sel": sel,
                            "bindings": (sel_profile or {}).get("bindings",
                                                                {}),
@@ -423,15 +513,22 @@ def main():
                 last_render = now
                 dirty = False
 
-            # Poll the bezel keys; the timeout paces the loop, faster when
-            # the current page wants frequent refreshes.
+            # Wait for bezel keys; the timeout paces the loop, faster when
+            # the current page wants frequent refreshes. Every pending mask
+            # is handled before the next frame is drawn.
             timeout = min(500, int(applets.refresh_interval(current) * 1000))
             try:
-                data = lcd.dev.read(KEY_ENDPOINT, 8, timeout=max(50, timeout))
-            except usb.core.USBTimeoutError:
+                masks = [keys.queue.get(timeout=max(50, timeout) / 1000)]
+            except queue.Empty:
                 continue
-            for i in range(0, len(data) - 1, 2):
-                mask = data[i] | (data[i + 1] << 8)
+            while True:
+                try:
+                    masks.append(keys.queue.get_nowait())
+                except queue.Empty:
+                    break
+            for mask in masks:
+                if mask is None:
+                    raise usb.core.USBError(f"bezel keys: {keys.error}")
                 new_bits = mask & ~pressed_mask
                 pressed_mask = mask
                 for shift in range(16):
@@ -440,6 +537,9 @@ def main():
                         handle_key(bit)
         except usb.core.USBError as err:
             print(f"USB error, reconnecting: {err}", file=sys.stderr)
+            if keys is not None:
+                keys.stop()
+                keys = None
             try:
                 lcd.close()
             except Exception:
@@ -449,12 +549,16 @@ def main():
 
     if spnav:
         spnav.stop()
+    if focus:
+        focus.stop()
     if ai:
         ai.stop()
     if updater:
         updater.stop()
     if notif_listener:
         notif_listener.stop()
+    if keys is not None:
+        keys.stop()
     if lcd is not None:
         lcd.close()
 

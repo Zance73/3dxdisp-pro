@@ -217,7 +217,12 @@ spirit of 3DxWare's LCD applets on Windows. Available applets:
   temperatures (AMD GPUs via amdgpu sysfs, NVIDIA via `nvidia-smi`).
 - **Active profile**: shows the current button profile with the function-key
   pad drawn like the physical layout (keys 1-4 at the corners, 5 in the
-  middle) so you can see at a glance what each key does.
+  middle) so you can see at a glance what each key does. The default
+  `windows` layout mirrors 3DxWare's Function Keys screen (application and
+  its icon in the header, second functions 6-10 under each key); `pad` is
+  the boxed view. Icons come from the application's .desktop entry and your
+  icon theme (`appicons.py`); SVG icons need `rsvg-convert` (package
+  `librsvg`), and are cached in `~/.cache/spacepilot-lcd/icons`.
 - **6DOF input test**: live translation/rotation axis bars and a 31-button grid
   that lights up as you press — verify the device works at a glance (reads
   spacenavd's socket directly, alongside your other apps).
@@ -343,8 +348,16 @@ navigation. Injection happens through a **uinput virtual keyboard**
 - **Keys syntax**: `ctrl+shift+z`, `tab`, `g`, `f12`, `ctrl+pagedown`,
   `kp_plus`... Letters, digits, F-keys, navigation and modifiers are
   layout-independent; for arithmetic symbols prefer the `kp_*` numpad names.
+- **Import / Export**: the Profiles tab saves the profiles you tick to a
+  JSON file (name, applications for automatic switching, label + keys per
+  button) and imports such files back — handy for backups, a second
+  computer or sharing a profile. Import also reads any file with a
+  `profiles` list, such as `config.json` or the examples below. When an
+  imported profile has the name of an existing one you choose *Replace*,
+  *Keep both* (renamed "Name (2)") or *Skip*. Files are checked before
+  anything changes; imported profiles are saved with **Apply**.
 - Example profiles in [`examples/profiles.json`](examples/profiles.json)
-  (Blender Edit / Blender Sculpt / LibreOffice Calc).
+  (Blender Edit / Blender Sculpt / LibreOffice Calc), importable as is.
 
 **Permissions**: writing to `/dev/uinput` is required. On many modern systems
 logind already grants the seated user an ACL (check with `getfacl
@@ -365,6 +378,37 @@ active, Menu is reserved for this; with `default` it stays native.)
 **Blender tip**: Blender consumes many SpaceMouse buttons natively (views,
 Fit, modifiers). The function keys (buttons 12-21) are unbound by default,
 which makes them ideal for profile bindings without double-handling.
+
+### Automatic profile per application (KDE Plasma)
+
+Like 3DxWare on Windows, the active profile can follow the application that
+has the focus: Firefox gets your browser profile, Dolphin your file-manager
+profile, every other window the fallback profile.
+
+Wayland lets no client ask which window has the focus, so KWin tells us: a
+tiny KWin script (`kwin/spacepilot-lcd-focus`, 20 lines) calls the daemon
+over the session bus on every window switch, passing only the window's class
+names. The daemon owns `org.spacepilotlcd.Focus` for that (`focuswatch.py`,
+using the pure-Python `jeepney` library).
+
+```bash
+./install-autoprofile.sh              # jeepney + KWin script, enables it
+./install-autoprofile.sh --uninstall  # remove the KWin script
+```
+
+Then, in the settings app's **Profiles** tab, fill **Applications** for each
+profile with window classes, comma-separated (`firefox`, `org.kde.dolphin`,
+`blender`...). The classes of the windows you focused recently are listed
+under the field, and the daemon logs each switch
+(`journalctl --user -u spacepilot-lcd -f`). **Other windows** picks the
+profile used for everything else (`default` = no injection).
+
+- Focused windows are tracked (and listed in the settings app) as soon as
+  the KWin script runs, but switching only starts once at least one profile
+  lists an application, so a manual-only setup behaves exactly as before. A profile chosen by hand
+  from the LCD stays until the next window switch.
+- Plasma 6 (KWin 6) only, from a source install (the standalone binaries do
+  not include it). Other compositors could feed the same D-Bus method.
 
 ### Bezel keys
 

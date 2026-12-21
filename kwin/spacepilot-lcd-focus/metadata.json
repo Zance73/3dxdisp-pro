@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Id": "spacepilot-lcd-focus",
+        "Name": "SpacePilot Pro LCD: active window",
+        "Description": "Tells the 3dxdisp-pro daemon which application has the focus, so it can switch button profiles.",
+        "Version": "1.0",
+        "License": "GPL-3.0",
+        "Website": "https://github.com/MiguelDLM/3dxdisp-pro",
+        "EnabledByDefault": false
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

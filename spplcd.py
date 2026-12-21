@@ -41,7 +41,7 @@ import sys
 
 import usb.core
 import usb.util
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 VENDOR_ID = 0x046D
 PRODUCT_ID = 0xC629
@@ -68,25 +68,31 @@ def _build_header():
 HEADER = _build_header()
 
 
+# RGB565 little-endian, per channel, as lookup tables for Image.point():
+# low byte  = ggg bbbbb  (green bits 2-4, blue bits 3-7)
+# high byte = rrrrr ggg  (red bits 3-7, green bits 5-7)
+# The two parts of each byte use disjoint bits, so adding them is an OR.
+_LO_B = [v >> 3 for v in range(256)]
+_LO_G = [((v >> 2) & 7) << 5 for v in range(256)]
+_HI_R = [(v >> 3) << 3 for v in range(256)]
+_HI_G = [v >> 5 for v in range(256)]
+
+
 def image_to_framebuffer(img):
-    """Convert a 320x240 landscape PIL image to the panel's RGB565 buffer."""
+    """Convert a 320x240 landscape PIL image to the panel's RGB565 buffer.
+
+    Done with Pillow's C routines (channel lookups, then interleaving the
+    low and high bytes as an "LA" image) instead of a per-pixel Python loop.
+    """
     if img.size != (WIDTH, HEIGHT):
         img = img.resize((WIDTH, HEIGHT))
     img = img.convert("RGB")
     for t in TRANSFORMS:
         img = img.transpose(t)
-    fb = bytearray(WIDTH * HEIGHT * 2)
-    px = img.load()
-    w, h = img.size
-    i = 0
-    for y in range(h):
-        for x in range(w):
-            r, g, b = px[x, y]
-            c = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
-            fb[i] = c & 0xFF
-            fb[i + 1] = c >> 8
-            i += 2
-    return fb
+    r, g, b = img.split()
+    lo = ImageChops.add(b.point(_LO_B), g.point(_LO_G))
+    hi = ImageChops.add(r.point(_HI_R), g.point(_HI_G))
+    return Image.merge("LA", (lo, hi)).tobytes()
 
 
 class SpacePilotLCD:
@@ -101,7 +107,7 @@ class SpacePilotLCD:
         usb.util.claim_interface(self.dev, LCD_INTERFACE)
 
     def send_image(self, img):
-        payload = HEADER + bytes(image_to_framebuffer(img))
+        payload = HEADER + image_to_framebuffer(img)
         return self.dev.write(LCD_ENDPOINT, payload, timeout=5000)
 
     def set_brightness(self, level):

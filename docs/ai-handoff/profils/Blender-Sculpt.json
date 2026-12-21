@@ -1,0 +1,39 @@
+{
+  "format": "spacepilot-lcd-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "name": "Blender Sculpt",
+      "bindings": {
+        "12": {
+          "label": "Toggle Sculpt",
+          "keys": "ctrl+tab"
+        },
+        "13": {
+          "label": "Brush size",
+          "keys": "f"
+        },
+        "14": {
+          "label": "Brush strength",
+          "keys": "shift+f"
+        },
+        "15": {
+          "label": "Maximize area",
+          "keys": "ctrl+space"
+        },
+        "16": {
+          "label": "View all",
+          "keys": "home"
+        },
+        "18": {
+          "label": "Undo",
+          "keys": "ctrl+z"
+        },
+        "19": {
+          "label": "Redo",
+          "keys": "ctrl+shift+z"
+        }
+      }
+    }
+  ]
+}

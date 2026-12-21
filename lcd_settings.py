@@ -33,6 +33,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog,
+    QDialogButtonBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
@@ -62,13 +63,14 @@ APPLET_LABELS = {
     "system": "System monitor",
     "input": "6DOF input test",
     "profiles": "Profiles (selector)",
-    "active_profile": "Active profile (pad view)",
+    "active_profile": "Active profile (function keys)",
     "ai_usage": "AI usage (Claude / Antigravity)",
 }
 
 FIELD_LABELS = {
     "title": "Title",
     "style": "Style",
+    "layout": "Layout",
     "use_24h": "24-hour format",
     "show_seconds": "Show seconds",
     "show_date": "Show date",
@@ -99,6 +101,7 @@ FIELD_LABELS = {
 # Option keys that are a fixed choice rather than free text.
 ENUM_FIELDS = {
     "style": ["digital", "analog"],
+    "layout": ["windows", "pad"],
     "claude_source": ["auto", "api", "local"],
 }
 
@@ -512,8 +515,9 @@ class SettingsWindow(QMainWindow):
         left = QVBoxLayout()
         left.addWidget(QLabel("<b>Button profiles</b>"))
         hint = QLabel(
-            "'default' always exists: no key injection (native behavior).\n"
-            "Activate profiles from the LCD's Profiles page (Up/Down + OK).")
+            "'default' always exists: no key injection (native behavior). "
+            "Activate profiles from the LCD's Profiles page (Up/Down + OK), "
+            "or automatically per application (KDE Plasma, see below).")
         hint.setWordWrap(True)
         left.addWidget(hint)
         self.profile_list = QListWidget()
@@ -528,6 +532,45 @@ class SettingsWindow(QMainWindow):
             btn.clicked.connect(slot)
             row.addWidget(btn)
         left.addLayout(row)
+        row = QHBoxLayout()
+        for text, tip, slot in (
+                ("Import...", "Add profiles from a JSON file",
+                 self._profiles_import),
+                ("Export...", "Save profiles to a JSON file",
+                 self._profiles_export)):
+            btn = QPushButton(text)
+            btn.setToolTip(tip)
+            btn.clicked.connect(slot)
+            row.addWidget(btn)
+        left.addLayout(row)
+
+        # Automatic switching: window classes that activate this profile.
+        left.addWidget(QLabel("<b>Applications</b> (automatic switching)"))
+        self.profile_apps = QLineEdit()
+        self.profile_apps.setPlaceholderText("e.g. firefox, org.kde.dolphin")
+        self.profile_apps.setToolTip(
+            "Window classes, comma-separated. When one of these applications "
+            "gets the focus, this profile is activated (needs the KWin script "
+            "spacepilot-lcd-focus). Other windows activate the fallback.")
+        self.profile_apps.textEdited.connect(self._apps_changed)
+        left.addWidget(self.profile_apps)
+        recent_row = QHBoxLayout()
+        self.recent_apps = QLabel()
+        self.recent_apps.setWordWrap(True)
+        self.recent_apps.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        recent_row.addWidget(self.recent_apps, 1)
+        refresh = QPushButton("Refresh")
+        refresh.setToolTip("Reload the list of recently focused windows")
+        refresh.clicked.connect(self._show_recent_apps)
+        recent_row.addWidget(refresh)
+        left.addLayout(recent_row)
+        fb_row = QHBoxLayout()
+        fb_row.addWidget(QLabel("Other windows:"))
+        self.auto_fallback = QComboBox()
+        self.auto_fallback.currentTextChanged.connect(self._fallback_changed)
+        fb_row.addWidget(self.auto_fallback, 1)
+        left.addLayout(fb_row)
+        self._show_recent_apps()
         layout.addLayout(left, 0)
 
         right = QVBoxLayout()
@@ -572,7 +615,40 @@ class SettingsWindow(QMainWindow):
         self._reload_profile_list()
         return host
 
+    def _show_recent_apps(self):
+        recent = lcdconfig.load_state().get("recent_apps", [])
+        self.recent_apps.setText(
+            "Recently focused: " + ", ".join(recent) if recent else
+            "Recently focused: (none yet: is the KWin script enabled?)")
+
+    def _apps_changed(self, text):
+        profile = self._current_profile()
+        if profile is None:
+            return
+        apps = [a.strip() for a in text.split(",") if a.strip()]
+        if apps:
+            profile["apps"] = apps
+        else:
+            profile.pop("apps", None)
+
+    def _fallback_changed(self, name):
+        if name:
+            self.cfg.setdefault("auto_profile", {"enabled": True})
+            self.cfg["auto_profile"]["fallback"] = name
+
+    def _reload_fallback(self):
+        names = lcdconfig.profile_names(self.cfg)
+        current = (self.cfg.get("auto_profile") or {}).get(
+            "fallback", lcdconfig.DEFAULT_PROFILE)
+        self.auto_fallback.blockSignals(True)
+        self.auto_fallback.clear()
+        self.auto_fallback.addItems(names)
+        self.auto_fallback.setCurrentText(
+            current if current in names else lcdconfig.DEFAULT_PROFILE)
+        self.auto_fallback.blockSignals(False)
+
     def _reload_profile_list(self, select=0):
+        self._reload_fallback()
         self.profile_list.blockSignals(True)
         self.profile_list.clear()
         for p in self.cfg["profiles"]:
@@ -595,6 +671,8 @@ class SettingsWindow(QMainWindow):
         self._load_bindings(self._current_profile())
 
     def _load_bindings(self, profile):
+        self.profile_apps.setText(", ".join((profile or {}).get("apps", [])))
+        self.profile_apps.setEnabled(profile is not None)
         self.bindings.blockSignals(True)
         bindings = (profile or {}).get("bindings", {})
         for b in range(31):
@@ -668,6 +746,120 @@ class SettingsWindow(QMainWindow):
                     f"Delete profile '{name}'?") == QMessageBox.Yes:
                 del self.cfg["profiles"][row]
                 self._reload_profile_list(row)
+
+    # ----- profile files ----------------------------------------------------
+
+    def _profiles_export(self):
+        profiles = self.cfg["profiles"]
+        if not profiles:
+            QMessageBox.information(self, "Export profiles",
+                                    "There is no profile to export.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Export profiles")
+        box = QVBoxLayout(dialog)
+        box.addWidget(QLabel("Profiles to export:"))
+        checks = QListWidget()
+        for p in profiles:
+            item = QListWidgetItem(p["name"])
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked)
+            checks.addItem(item)
+        box.addWidget(checks)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok
+                                   | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        box.addWidget(buttons)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        chosen = [p for n, p in enumerate(profiles)
+                  if checks.item(n).checkState() == Qt.Checked]
+        if not chosen:
+            return
+        default = (chosen[0]["name"] if len(chosen) == 1
+                   else "spacepilot-profiles")
+        default = "".join(c if c.isalnum() or c in "-_ " else "_"
+                          for c in default).strip() or "profiles"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export profiles",
+            os.path.join(os.path.expanduser("~"), default + ".json"),
+            "Profile files (*.json)")
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            lcdconfig.export_profiles(path, chosen)
+        except OSError as err:
+            QMessageBox.warning(self, "Export profiles",
+                                f"Could not write the file:\n{err}")
+            return
+        self.statusBar().showMessage(
+            f"Exported {len(chosen)} profile(s) to {path}", 6000)
+
+    def _profiles_import(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import profiles", os.path.expanduser("~"),
+            "Profile files (*.json);;All files (*)")
+        if not path:
+            return
+        try:
+            incoming = lcdconfig.read_profiles(path)
+        except lcdconfig.ProfileFileError as err:
+            QMessageBox.warning(self, "Import profiles",
+                                f"This file cannot be imported:\n{err}")
+            return
+        added = replaced = skipped = 0
+        remembered = None            # choice kept with "Same for all"
+        for p in incoming:
+            existing = lcdconfig.get_profile(self.cfg, p["name"])
+            if existing is None:
+                self.cfg["profiles"].append(p)
+                added += 1
+                continue
+            choice = remembered or self._ask_conflict(p["name"])
+            if isinstance(choice, tuple):
+                choice, remembered = choice[0], choice[0]
+            if choice == "replace":
+                index = self.cfg["profiles"].index(existing)
+                self.cfg["profiles"][index] = p
+                replaced += 1
+            elif choice == "keep":
+                p["name"] = lcdconfig.unique_profile_name(self.cfg, p["name"])
+                self.cfg["profiles"].append(p)
+                added += 1
+            else:
+                skipped += 1
+        self._reload_profile_list(self.profile_list.currentRow())
+        parts = [f"{added} added"]
+        if replaced:
+            parts.append(f"{replaced} replaced")
+        if skipped:
+            parts.append(f"{skipped} skipped")
+        self.statusBar().showMessage(
+            "Import: " + ", ".join(parts)
+            + (" - click Apply to save." if added or replaced else "."),
+            10000)
+
+    def _ask_conflict(self, name):
+        """'replace', 'keep' or 'skip' for a profile name already in use;
+        a 1-tuple when the choice should apply to the remaining ones."""
+        box = QMessageBox(self)
+        box.setWindowTitle("Import profiles")
+        box.setIcon(QMessageBox.Question)
+        box.setText(f"A profile named '{name}' already exists.")
+        replace = box.addButton("Replace", QMessageBox.DestructiveRole)
+        keep = box.addButton("Keep both", QMessageBox.AcceptRole)
+        skip = box.addButton("Skip", QMessageBox.RejectRole)
+        box.setDefaultButton(keep)
+        same = QCheckBox("Same choice for the other conflicts")
+        box.setCheckBox(same)
+        box.exec()
+        clicked = box.clickedButton()
+        choice = ("replace" if clicked is replace
+                  else "keep" if clicked is keep else "skip")
+        return (choice,) if same.isChecked() else choice
 
     # ----- page list management --------------------------------------------
 

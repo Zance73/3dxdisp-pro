@@ -60,13 +60,54 @@ def font(size, name="DejaVuSans-Bold"):
     return _font_cache[key]
 
 
-def page_base(title, background="#0a0a1e"):
-    img = Image.new("RGB", (WIDTH, HEIGHT), background)
+# Colors of the 3DxWare-like layout.
+_W_BG = (8, 14, 32)
+_W_BAR = (22, 44, 96)
+_W_LINE = (52, 92, 160)
+_W_TEXT = (255, 255, 255)
+_W_DIM = (90, 105, 140)
+_W_ACCENT = (255, 200, 60)
+_W_HILITE = (30, 60, 125)
+
+
+def _fit(d, text, fnt, width):
+    """text, shortened with an ellipsis to fit width pixels."""
+    if d.textlength(text, font=fnt) <= width:
+        return text
+    while text and d.textlength(text + "\u2026", font=fnt) > width:
+        text = text[:-1]
+    return text.rstrip() + "\u2026"
+
+
+# Shared page header: one bar, same height, font and yellow/orange clock on
+# every page (colors of the 3DxWare-like layout below).
+HEADER_H = 32
+_HDR_ICON = 24
+
+
+def draw_header(img, d, title, icon=None):
+    """Draws the page header and returns its height. `icon` (RGBA, at most
+    24 px) is shown in front of the title."""
+    big = font(18)
+    d.rectangle([0, 0, WIDTH - 1, HEADER_H - 1], fill=_W_BAR)
+    clock = datetime.now().strftime("%H:%M")
+    clock_w = d.textlength(clock, font=big)
+    mid = HEADER_H // 2
+    x = 8
+    if icon is not None:
+        img.paste(icon, (x + (_HDR_ICON - icon.width) // 2,
+                         mid - icon.height // 2), icon)
+        x += _HDR_ICON + 6
+    d.text((x, mid), _fit(d, title, big, WIDTH - clock_w - 20 - x),
+           fill=_W_TEXT, anchor="lm", font=big)
+    d.text((WIDTH - 8, mid), clock, fill=_W_ACCENT, anchor="rm", font=big)
+    return HEADER_H
+
+
+def page_base(title, background=None):
+    img = Image.new("RGB", (WIDTH, HEIGHT), background or _W_BG)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, WIDTH - 1, 30], fill=(30, 30, 70))
-    d.text((8, 15), title, fill=(255, 255, 255), anchor="lm", font=font(20))
-    d.text((WIDTH - 8, 15), datetime.now().strftime("%H:%M"),
-           fill=(0, 255, 255), anchor="rm", font=font(20))
+    draw_header(img, d, title)
     return img, d
 
 
@@ -409,6 +450,86 @@ def render_profiles(cfg, ui):
     return img
 
 
+def _app_title(ui):
+    """Header title: the active profile, else the focused application."""
+    if ui["active"] != "default":
+        return ui["active"]
+    app = ui.get("app") or ""
+    if not app:
+        return "SpacePilot Pro"
+    name = app.split(".")[-1].replace("-", " ").replace("_", " ")
+    return name[:1].upper() + name[1:]
+
+
+def render_active_profile_windows(cfg, ui):
+    """The active profile laid out like 3DxWare's Function Keys screen on
+    Windows: application in the header, keys 1-4 in the corners and 5 in a
+    box in the middle, each with its second function (6-10) underneath. The
+    bank selected with Menu is drawn bright, the other one dimmed."""
+    img = Image.new("RGB", (WIDTH, HEIGHT), _W_BG)
+    d = ImageDraw.Draw(img)
+    bindings = ui["active_bindings"]
+    bank = ui.get("fn_bank", 1)
+    big = font(15)
+    mid = font(13, "DejaVuSans")
+    small = font(11, "DejaVuSans")
+
+    draw_header(img, d, _app_title(ui), ui.get("icon"))
+
+    # Footer.
+    d.rectangle([0, HEIGHT - 18, WIDTH - 1, HEIGHT - 1], fill=_W_BAR)
+
+    if not bindings:
+        d.text((WIDTH // 2, 117), "No key injection", fill=_W_TEXT,
+               anchor="mm", font=big)
+        d.text((WIDTH // 2, 141), "(native SpaceMouse behavior)",
+               fill=_W_DIM, anchor="mm", font=small)
+        d.text((8, HEIGHT - 9), f"Profile: {ui['active']}", fill=_W_DIM,
+               anchor="lm", font=small)
+        return img
+
+    d.line([160, HEADER_H + 4, 160, HEIGHT - 22], fill=_W_LINE)
+    d.line([4, 127, WIDTH - 5, 127], fill=_W_LINE)
+
+    def label(b):
+        if not b:
+            return ""
+        return b.get("label") or b.get("keys") or ""
+
+    def pair(key, x, y, width):
+        """Key `key` (1-5) and its second function, from (x, y). The bank
+        selected with Menu gets the large font on a highlight band; the
+        other one is drawn small and dimmed."""
+        for row, (num, button, active) in enumerate((
+                (key, 11 + key, bank == 1), (key + 5, 16 + key, bank == 2))):
+            fnt = big if active else mid
+            text = label(bindings.get(str(button)))
+            yy = y + row * 20
+            if active:
+                d.rounded_rectangle([x - 4, yy - 10, x + width, yy + 10],
+                                    radius=4, fill=_W_HILITE)
+            d.text((x, yy), str(num), fill=_W_ACCENT if active else _W_DIM,
+                   anchor="lm", font=fnt)
+            nx = x + d.textlength(str(num), font=fnt) + 6
+            d.text((nx, yy), _fit(d, text or "\u2014", fnt, width - (nx - x)),
+                   fill=_W_TEXT if active and text else _W_DIM,
+                   anchor="lm", font=fnt)
+
+    pair(1, 8, 50, 146)
+    pair(2, 168, 50, 146)
+    pair(3, 8, 184, 146)
+    pair(4, 168, 184, 146)
+    box = [64, 100, 256, 154]
+    d.rectangle(box, fill=_W_BG, outline=_W_LINE, width=2)
+    pair(5, 72, 117, 178)
+
+    d.text((8, HEIGHT - 9), "Menu: keys 6-10" if bank == 1
+           else "Menu: keys 1-5", fill=_W_DIM, anchor="lm", font=small)
+    d.text((WIDTH - 8, HEIGHT - 9), f"bank {'6-10' if bank == 2 else '1-5'}",
+           fill=_W_ACCENT if bank == 2 else _W_DIM, anchor="rm", font=small)
+    return img
+
+
 def render_active_profile(cfg, ui):
     """Shows the active profile with the function-key pad drawn like the
     physical layout: keys 1-4 at the corners of a square, key 5 in the
@@ -687,8 +808,10 @@ RENDERERS = {
     "system": lambda cfg, ctx: render_system(cfg, ctx["stats"]),
     "input": lambda cfg, ctx: render_input(cfg, ctx.get("spnav")),
     "profiles": lambda cfg, ctx: render_profiles(cfg, ctx["profiles_ui"]),
-    "active_profile": lambda cfg, ctx: render_active_profile(
-        cfg, ctx["profiles_ui"]),
+    "active_profile": lambda cfg, ctx: (
+        render_active_profile(cfg, ctx["profiles_ui"])
+        if cfg.get("layout") == "pad"
+        else render_active_profile_windows(cfg, ctx["profiles_ui"])),
     "ai_usage": lambda cfg, ctx: render_ai_usage(cfg, ctx.get("ai") or {}),
 }
 
